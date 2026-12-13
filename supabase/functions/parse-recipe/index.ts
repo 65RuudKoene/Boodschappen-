@@ -45,6 +45,8 @@ const NO_RECIPE_RULE = `
 
 const MAX_IMAGES = 4;
 const MAX_IG_IMAGE_BYTES = 1_500_000;
+// fetch met een tijdslimiet: Instagram laat verzoeken van servers soms eindeloos hangen.
+const fetchT = (u: string, o: RequestInit = {}, ms = 8000) => fetch(u, { ...o, signal: AbortSignal.timeout(ms) });
 const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
 
 // instagram.com/p/CODE, /reel/CODE, /reels/CODE, /tv/CODE (ook met gebruikersnaam ervoor)
@@ -58,7 +60,7 @@ async function resolveInstagramShare(url: string): Promise<string> {
   let u = url;
   for (let i = 0; i < 5 && !isIgPost(u); i++) {
     let r: Response;
-    try { r = await fetch(u, { redirect: "manual", headers: { "User-Agent": BROWSER_UA } }); }
+    try { r = await fetchT(u, { redirect: "manual", headers: { "User-Agent": BROWSER_UA } }); }
     catch (_) { break; }
     const loc = r.headers.get("location");
     if (loc) {
@@ -149,7 +151,7 @@ function toBase64(buf: ArrayBuffer): string {
 async function fetchInstagram(code: string, originalUrl: string): Promise<{ caption: string; image: string }> {
   let caption = "", image = "";
   try {
-    const r = await fetch(`https://www.instagram.com/p/${code}/embed/captioned/`, { headers: { "User-Agent": BROWSER_UA } });
+    const r = await fetchT(`https://www.instagram.com/p/${code}/embed/captioned/`, { headers: { "User-Agent": BROWSER_UA } });
     if (r.ok) {
       const html = await r.text();
       const cap = html.match(/<div class="Caption"[^>]*>([\s\S]*?)<div class="CaptionComments/i);
@@ -160,7 +162,7 @@ async function fetchInstagram(code: string, originalUrl: string): Promise<{ capt
   } catch (_) { /* volgende route proberen */ }
   if (caption.length < 80 || !image) {
     try {
-      const r = await fetch(originalUrl, { headers: { "User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)" } });
+      const r = await fetchT(originalUrl, { headers: { "User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)" } });
       if (r.ok) {
         const html = await r.text();
         const desc = metaContent(html, "og:description") || metaContent(html, "description");
@@ -176,7 +178,7 @@ async function fetchInstagram(code: string, originalUrl: string): Promise<{ capt
 // en geven we die mee aan de app, die 'm in de eigen Storage-bucket zet.
 async function fetchImageData(url: string): Promise<{ data: string; mediaType: string } | null> {
   try {
-    const r = await fetch(url, { headers: { "User-Agent": BROWSER_UA } });
+    const r = await fetchT(url, { headers: { "User-Agent": BROWSER_UA } });
     if (!r.ok) return null;
     const type = (r.headers.get("content-type") || "image/jpeg").split(";")[0].trim();
     if (!ALLOWED_MEDIA.has(type)) return null;
@@ -243,10 +245,12 @@ Deno.serve(async (req) => {
       const postUrl = IG_SHARE_RE.test(url!) ? await resolveInstagramShare(url!) : url!;
       const m = isIgPost(postUrl) ? postUrl.match(IG_RE) : null;
       if (!m) {
+        console.log("instagram share niet opgelost", { url, postUrl });
         return json({ error: "Deze Instagram-link kon niet geopend worden. Maak screenshots van het recept en gebruik \u{1F4F7} Foto, of kopieer de tekst onder de post naar \u270D\uFE0F Eigen recept." }, 422);
       }
       const code = m[1];
       const ig = await fetchInstagram(code, postUrl);
+      console.log("instagram", { postUrl, captionLength: ig.caption.length, hasImage: !!ig.image });
       if (ig.caption.trim().length < 40) {
         return json({ error: "De tekst van deze Instagram-post kon niet gelezen worden. Maak screenshots van het recept en gebruik \u{1F4F7} Foto, of kopieer de tekst onder de post naar \u270D\uFE0F Eigen recept." }, 422);
       }
@@ -255,7 +259,7 @@ Deno.serve(async (req) => {
     } else {
       let html = "";
       try {
-        const page = await fetch(url!, { headers: { "User-Agent": BROWSER_UA } });
+        const page = await fetchT(url!, { headers: { "User-Agent": BROWSER_UA } }, 15000);
         if (!page.ok) return json({ error: "Pagina niet bereikbaar (" + page.status + ")" }, 400);
         html = await page.text();
       } catch (_) {
