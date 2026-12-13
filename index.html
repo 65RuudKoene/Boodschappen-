@@ -1798,7 +1798,17 @@ async function fetchRecipe(){
     try{ await sb.from('app_kv').upsert({household:syncCfg.household,k:'_active',v:true,updated_at:new Date().toISOString()}); }catch(e){}
   }
   try{
-    const res=await sb.functions.invoke('parse-recipe',{ body:body });
+    /* Safari op iPhone breekt een verzoek soms direct af ('Load failed'), bijv. vlak nadat een
+       snelkoppeling de pagina heeft geopend. Dat is een netwerkfout zonder antwoord: dan nog twee
+       keer proberen. Een echte foutmelding van de functie zelf wordt niet herhaald. */
+    let res;
+    for(let attempt=0;attempt<3;attempt++){
+      res=await sb.functions.invoke('parse-recipe',{ body:body });
+      const sendFailed=res.error && res.error.name==='FunctionsFetchError';
+      if(!sendFailed) break;
+      console.warn('parse-recipe verzoek mislukt, opnieuw', attempt+1, res.error.message);
+      await new Promise(function(r){ setTimeout(r,1500); });
+    }
     if(res.error) throw new Error(await extractFnErrorMessage(res.error));
     const r=res.data && res.data.recipe ? res.data.recipe : res.data;
     if(!validRecipe(r)){ throw new Error('geen recept herkend'); }
@@ -2236,7 +2246,7 @@ async function startScan(){
 }
 
 /* ---------- GEDEELD (live sync via Supabase) ---------- */
-const APP_VERSION='69';
+const APP_VERSION='70';
 const SUPA_URL='https://uutvmhoplasohgucxopa.supabase.co';
 const SUPA_KEY='sb_publishable_NovRjFhaUMhu_LYHT2eV8g_h-pM525j';
 const SYNC_KEYS=['planner-weeks-v1','boodschappen-checks-v3','planner-manual-v1','hidden-recipes-v1','week-servings-v1','pantry-v1','pantry-snapshots-v1','recipe-notes-v1','custom-recipes-v1','planner-rounds-v1','favorite-recipes-v1','products-v1'];
@@ -2573,6 +2583,9 @@ async function handlePendingShare(){
   const st=document.getElementById('addStatus');
   st.textContent='Gedeeld recept ontvangen, even verbinden\u2026';
   for(let i=0;i<50&&!sb;i++) await new Promise(function(r){ setTimeout(r,300); });
+  /* Even wachten tot Safari echt op de voorgrond staat (na het openen vanuit een snelkoppeling). */
+  for(let i=0;i<20&&document.visibilityState!=='visible';i++) await new Promise(function(r){ setTimeout(r,250); });
+  await new Promise(function(r){ setTimeout(r,800); });
   if(!sb){ st.textContent='Nog niet verbonden. Tik op \u2018Ophalen met AI\u2019 zodra je online bent.'; try{ sessionStorage.removeItem(PENDING_SHARE_KEY); }catch(e){} handlePendingShare.busy=false; return; }
   /* Pas ná het ophalen wissen: herlaadt de pagina tussendoor (bijv. bij een nieuwe service worker
      bij het allereerste bezoek), dan wordt het gedeelde recept na het herladen gewoon opnieuw opgepakt. */
