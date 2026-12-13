@@ -1798,19 +1798,27 @@ async function fetchRecipe(){
     try{ await sb.from('app_kv').upsert({household:syncCfg.household,k:'_active',v:true,updated_at:new Date().toISOString()}); }catch(e){}
   }
   try{
-    /* Safari op iPhone breekt een verzoek soms direct af ('Load failed'), bijv. vlak nadat een
-       snelkoppeling de pagina heeft geopend. Dat is een netwerkfout zonder antwoord: dan nog twee
-       keer proberen. Een echte foutmelding van de functie zelf wordt niet herhaald. */
-    let res;
+    /* Rechtstreeks via fetch met Content-Type text/plain: voor de browser is dat een 'eenvoudig'
+       verzoek, zonder CORS-voorcontrole (OPTIONS). Safari op de iPhone deed wel die voorcontrole,
+       maar stuurde het echte verzoek daarna niet ('Failed to send a request'). De functie leest de
+       body gewoon als JSON. Bij een netwerkfout nog twee keer proberen. */
+    let data=null, lastErr=null;
     for(let attempt=0;attempt<3;attempt++){
-      res=await sb.functions.invoke('parse-recipe',{ body:body });
-      const sendFailed=res.error && res.error.name==='FunctionsFetchError';
-      if(!sendFailed) break;
-      console.warn('parse-recipe verzoek mislukt, opnieuw', attempt+1, res.error.message);
-      await new Promise(function(r){ setTimeout(r,1500); });
+      let resp;
+      try{
+        resp=await fetch(SUPA_URL+'/functions/v1/parse-recipe',{ method:'POST', headers:{'Content-Type':'text/plain;charset=UTF-8'}, body:JSON.stringify(body) });
+      }catch(err){
+        lastErr=new Error('geen verbinding met de AI-functie ('+(err&&err.message?err.message:err)+')');
+        console.warn('parse-recipe verzoek mislukt, opnieuw', attempt+1, lastErr.message);
+        await new Promise(function(r){ setTimeout(r,1500); });
+        continue;
+      }
+      const j=await resp.json().catch(function(){ return null; });
+      if(!resp.ok) throw new Error(((j&&j.error)||'onbekende fout')+' (HTTP '+resp.status+')');
+      data=j; lastErr=null; break;
     }
-    if(res.error) throw new Error(await extractFnErrorMessage(res.error));
-    const r=res.data && res.data.recipe ? res.data.recipe : res.data;
+    if(lastErr) throw lastErr;
+    const r=data && data.recipe ? data.recipe : data;
     if(!validRecipe(r)){ throw new Error('geen recept herkend'); }
     previewRecipe=r; previewSource=linkSrc;
     renderPreview(r);
