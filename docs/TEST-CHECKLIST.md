@@ -104,6 +104,20 @@ telefoon + laptop, of twee vensters waarvan één incognito).
 - [ ] (Na wijziging aan `parse-recipe`: handmatig deployen, zie CLAUDE.md.)
 - [ ] Bij **Foto** en **Eigen recept** staat een optioneel veld "Link naar origineel"; vul je een https-link in, dan staat na toevoegen "Bekijk origineel recept ↗" onder het recept. Een ongeldige link (zonder https://) geeft een melding; het veld leeg laten werkt gewoon. Bij **Link** is het veld niet zichtbaar.
 
+## 6e. Recept delen naar de app (Instagram / receptsites)
+- [ ] iPhone: snelkoppeling 'Recept opslaan' gemaakt (uitleg onder Recept
+      toevoegen). Vanuit Instagram **Delen → Recept opslaan** → app opent in
+      Recept toevoegen, link staat ingevuld en het recept wordt opgehaald.
+- [ ] Instagram-post met het recept in de tekst → recept + foto komen goed
+      door; foto blijft na een paar dagen zichtbaar (staat in eigen bucket).
+- [ ] Instagram-post waar het recept alleen in het filmpje zit → nette
+      melding om screenshots te gebruiken (geen verzonnen recept).
+- [ ] Receptsite (bijv. AH Allerhande) delen → titel, ingrediënten en stappen
+      kloppen precies (komt uit de schema.org-data van de pagina).
+- [ ] Android: geïnstalleerde app staat in het deelmenu en werkt hetzelfde.
+- [ ] Niet ingelogd (bijv. eerste keer in Safari) → na inloggen wordt het
+      gedeelde recept alsnog opgehaald.
+
 ## 7. PWA / installatie
 - [ ] Na een nieuwe deploy: app ververst zichzelf automatisch naar de
       nieuwe versie (geen oude gecachete versie die blijft hangen).
