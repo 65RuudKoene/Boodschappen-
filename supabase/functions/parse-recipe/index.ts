@@ -50,6 +50,38 @@ const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/
 // instagram.com/p/CODE, /reel/CODE, /reels/CODE, /tv/CODE (ook met gebruikersnaam ervoor)
 const IG_RE = /^https?:\/\/(?:www\.|m\.)?instagram\.com\/(?:[^\/?#]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i;
 
+// Deellinks uit de Instagram-app (instagram.com/share/…, ook /share/reel/…) verwijzen door naar de
+// echte post. Volg die doorverwijzing(en) tot we een /p/ of /reel/-link hebben.
+const IG_SHARE_RE = /^https?:\/\/(?:www\.|m\.)?instagram\.com\/share\//i;
+const isIgPost = (u: string) => IG_RE.test(u) && !IG_SHARE_RE.test(u);
+async function resolveInstagramShare(url: string): Promise<string> {
+  let u = url;
+  for (let i = 0; i < 5 && !isIgPost(u); i++) {
+    let r: Response;
+    try { r = await fetch(u, { redirect: "manual", headers: { "User-Agent": BROWSER_UA } }); }
+    catch (_) { break; }
+    const loc = r.headers.get("location");
+    if (loc) {
+      u = new URL(loc, u).toString();
+      // Doorverwijzing naar de loginpagina: de echte post staat dan in ?next=
+      try {
+        const nxt = new URL(u).searchParams.get("next");
+        if (nxt) u = new URL(nxt, "https://www.instagram.com").toString();
+      } catch (_) { /* geen geldige URL */ }
+      continue;
+    }
+    const html = await r.text().catch(() => "");
+    const found = metaContent(html, "og:url")
+      || (html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i) || [])[1]
+      || "";
+    if (found && isIgPost(found)) { u = found; break; }
+    const code = html.match(/instagram\.com\\?\/(?:p|reels?|tv)\\?\/([A-Za-z0-9_-]+)/i);
+    if (code) u = "https://www.instagram.com/p/" + code[1] + "/";
+    break;
+  }
+  return u;
+}
+
 function decodeEntities(s: string): string {
   return s
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
@@ -206,10 +238,15 @@ Deno.serve(async (req) => {
       userContent = blocks;
     } else if (hasText) {
       userContent = "Zelf getypt/geplakt recept van de gebruiker:\n\n" + text!.slice(0, 12000);
-    } else if (IG_RE.test(url!)) {
+    } else if (IG_RE.test(url!) || IG_SHARE_RE.test(url!)) {
       isInstagram = true;
-      const code = url!.match(IG_RE)![1];
-      const ig = await fetchInstagram(code, url!);
+      const postUrl = IG_SHARE_RE.test(url!) ? await resolveInstagramShare(url!) : url!;
+      const m = isIgPost(postUrl) ? postUrl.match(IG_RE) : null;
+      if (!m) {
+        return json({ error: "Deze Instagram-link kon niet geopend worden. Maak screenshots van het recept en gebruik \u{1F4F7} Foto, of kopieer de tekst onder de post naar \u270D\uFE0F Eigen recept." }, 422);
+      }
+      const code = m[1];
+      const ig = await fetchInstagram(code, postUrl);
       if (ig.caption.trim().length < 40) {
         return json({ error: "De tekst van deze Instagram-post kon niet gelezen worden. Maak screenshots van het recept en gebruik \u{1F4F7} Foto, of kopieer de tekst onder de post naar \u270D\uFE0F Eigen recept." }, 422);
       }
