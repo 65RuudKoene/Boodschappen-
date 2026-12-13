@@ -559,6 +559,7 @@ button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--line-strong)}
     <div id="addLinkMode" class="hidden synced-field"><label for="addLink">Link naar origineel (optioneel, bijv. het filmpje)</label><input id="addLink" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://…"></div>
     <button id="addFetchBtn" class="actionbtn">Ophalen met AI</button>
     <div id="addStatus" class="badge serv-note" style="margin-top:10px"></div>
+    <button id="addPasteBtn" class="actionbtn hidden" type="button" style="margin-top:8px">📋 Plak tekst uit klembord</button>
     <div id="addPreview"></div>
     <details class="share-help">
       <summary>📲 Recepten opslaan via &lsquo;Delen&rsquo; (bijv. vanuit Instagram)</summary>
@@ -1663,6 +1664,7 @@ function setAddMode(mode){
   document.getElementById('addTextMode').classList.toggle('hidden',mode!=='text');
   document.getElementById('addLinkMode').classList.toggle('hidden',mode==='url');
   document.getElementById('addStatus').textContent='';
+  document.getElementById('addPasteBtn').classList.add('hidden');
 }
 /* Comprimeert een foto client-side (max 1400px, JPEG) zodat het uploaden licht blijft. */
 function compressImage(file){
@@ -1766,6 +1768,7 @@ async function uploadRecipePhoto(photo){
 }
 async function fetchRecipe(){
   const st=document.getElementById('addStatus'), pv=document.getElementById('addPreview');
+  document.getElementById('addPasteBtn').classList.add('hidden');
   pv.innerHTML=''; previewRecipe=null;
   if(!sb){ st.textContent='Je moet ingelogd zijn om de AI te gebruiken.'; return; }
   const body={ household:(syncCfg&&syncCfg.household)||'' };
@@ -1823,7 +1826,15 @@ async function fetchRecipe(){
     previewRecipe=r; previewSource=linkSrc;
     renderPreview(r);
     st.textContent='Gevonden! Controleer hieronder en voeg toe.';
-  }catch(e){ st.textContent='Ophalen mislukt: '+(e&&e.message?e.message:e); }
+  }catch(e){
+    st.textContent='Ophalen mislukt: '+(e&&e.message?e.message:e);
+    /* Bij Instagram staat het recept vaak in een (vastgepinde) reactie of alleen in het filmpje. Reacties
+       kan de functie niet lezen; de gebruiker kan zo'n reactie wel kopiëren en hier plakken. */
+    if(addMode==='url' && /instagram\.com/i.test(document.getElementById('addUrl').value)){
+      st.textContent+=' Staat het recept in een reactie onder de post? Kopieer die reactie in Instagram en tik hieronder.';
+      document.getElementById('addPasteBtn').classList.remove('hidden');
+    }
+  }
 }
 /* De supabase-js foutmelding bij een non-2xx is een generieke wikkel; het echte bericht van de
    Edge Function zelf staat in error.context (de ruwe Response). Die lezen we hier uit. */
@@ -2254,7 +2265,7 @@ async function startScan(){
 }
 
 /* ---------- GEDEELD (live sync via Supabase) ---------- */
-const APP_VERSION='70';
+const APP_VERSION='71';
 const SUPA_URL='https://uutvmhoplasohgucxopa.supabase.co';
 const SUPA_KEY='sb_publishable_NovRjFhaUMhu_LYHT2eV8g_h-pM525j';
 const SYNC_KEYS=['planner-weeks-v1','boodschappen-checks-v3','planner-manual-v1','hidden-recipes-v1','week-servings-v1','pantry-v1','pantry-snapshots-v1','recipe-notes-v1','custom-recipes-v1','planner-rounds-v1','favorite-recipes-v1','products-v1'];
@@ -2487,6 +2498,18 @@ function refreshHome(){
   if(sl) sl.textContent=(sb&&syncCfg)?'Samen delen \u00b7 live gedeeld':'Samen delen';
 }
 document.getElementById('addFetchBtn').onclick=fetchRecipe;
+/* Gekopieerde tekst (bijv. een vastgepinde Instagram-reactie met het recept) als 'Eigen recept' gebruiken,
+   met de Instagram-link als bron. Lukt lezen van het klembord niet, dan zelf plakken in het tekstvak. */
+document.getElementById('addPasteBtn').onclick=async function(){
+  const link=document.getElementById('addUrl').value.trim();
+  let txt='';
+  try{ if(navigator.clipboard&&navigator.clipboard.readText) txt=(await navigator.clipboard.readText()||'').trim(); }catch(e){}
+  setAddMode('text');
+  if(link) document.getElementById('addLink').value=link;
+  const ta=document.getElementById('addText');
+  if(txt && txt!==link){ ta.value=txt; fetchRecipe(); }
+  else { ta.focus(); document.getElementById('addStatus').textContent='Houd je vinger in het tekstvak, kies Plak en tik daarna op Ophalen met AI.'; }
+};
 (function(){
   const u=location.origin+location.pathname+'?add=';
   document.getElementById('shareShortcutUrl').textContent=u;
