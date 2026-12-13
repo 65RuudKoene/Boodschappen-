@@ -114,6 +114,9 @@ telefoon + laptop, of twee vensters waarvan één incognito).
       melding om screenshots te gebruiken (geen verzonnen recept).
 - [ ] Receptsite (bijv. AH Allerhande) delen → titel, ingrediënten en stappen
       kloppen precies (komt uit de schema.org-data van de pagina).
+- [ ] Geblokkeerde site (AH Allerhande geeft 'Pagina niet bereikbaar (403)'):
+      recept in Safari openen → **Delen → Recept uit Safari** → app opent met
+      het recept opgehaald, link naar AH bewaard, foto van AH erbij.
 - [ ] Android: geïnstalleerde app staat in het deelmenu en werkt hetzelfde.
 - [ ] Niet ingelogd (bijv. eerste keer in Safari) → na inloggen wordt het
       gedeelde recept alsnog opgehaald.
