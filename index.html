@@ -252,6 +252,13 @@ button{border:0;border-radius:12px;padding:10px 12px;font-size:14px;background:v
 .synced-field textarea{width:100%;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:10px;padding:10px 12px;font-size:15px;font-family:inherit;min-height:130px;resize:vertical}
 #syncView .actionbtn{margin-top:6px}
 #addModeChips{margin:10px 2px 4px}
+.share-help{margin-top:16px;border-top:1px solid var(--line);padding-top:10px;font-size:14px}
+.share-help summary{cursor:pointer;font-weight:600;padding:4px 0}
+.share-help ol{padding-left:20px;margin:6px 0}
+.share-help li{margin:4px 0}
+.share-help .muted{color:var(--muted);font-size:13px}
+.share-url{display:flex;gap:8px;align-items:center;margin:8px 0}
+.share-url code{flex:1;min-width:0;overflow-wrap:anywhere;background:var(--line);border-radius:8px;padding:6px 8px;font-size:12px}
 .photo-thumbs{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 2px}
 .photo-thumbs .th{position:relative;width:74px;height:74px;border-radius:12px;overflow:hidden;background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.06)}
 .photo-thumbs .th img{width:100%;height:100%;object-fit:cover;display:block}
@@ -553,6 +560,21 @@ button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--line-strong)}
     <button id="addFetchBtn" class="actionbtn">Ophalen met AI</button>
     <div id="addStatus" class="badge serv-note" style="margin-top:10px"></div>
     <div id="addPreview"></div>
+    <details class="share-help">
+      <summary>📲 Recepten opslaan via &lsquo;Delen&rsquo; (bijv. vanuit Instagram)</summary>
+      <p><b>Android:</b> zet de app op je beginscherm. Daarna staat &lsquo;Boodschappen&rsquo; vanzelf in het deelmenu.</p>
+      <p><b>iPhone:</b> iOS laat web-apps niet zelf in het deelmenu staan. Maak eenmalig een snelkoppeling in de app <b>Opdrachten</b>:</p>
+      <ol>
+        <li>Tik op <b>+</b> en noem de opdracht &lsquo;Recept opslaan&rsquo;.</li>
+        <li>Tik op <b>&#9432;</b> (instellingen) en zet <b>Toon in deelpaneel</b> aan. Kies bij invoer <b>URL&rsquo;s</b> en <b>Tekst</b>.</li>
+        <li>Voeg de actie <b>Codeer URL</b> toe (zoek op &lsquo;codeer&rsquo;) en laat die de <b>Opdrachtinvoer</b> coderen.</li>
+        <li>Voeg de actie <b>Tekst</b> toe met hieronder het adres, en zet daar direct achter de variabele <b>Gecodeerde URL</b>.</li>
+        <li>Voeg als laatste de actie <b>Open URL&rsquo;s</b> toe.</li>
+      </ol>
+      <div class="share-url"><code id="shareShortcutUrl"></code><button type="button" class="linkbtn" id="shareShortcutCopy">Kopieer</button></div>
+      <p>Tik daarna in Instagram of op een receptsite op <b>Delen</b> &rarr; <b>Recept opslaan</b>. Het recept wordt meteen opgehaald; jij controleert het en tikt op Toevoegen.</p>
+      <p class="muted">Let op: de snelkoppeling opent Safari. Log daar de eerste keer één keer in met hetzelfde wachtwoord; het recept komt daarna gewoon in de gedeelde lijst. Staat het recept bij Instagram alleen in het filmpje, maak dan screenshots en gebruik &#128247; Foto.</p>
+    </details>
   </div>
 </section>
 
@@ -1889,6 +1911,15 @@ async function confirmAddRecipe(){
     ing:r.ing.map(function(g){return {q:(g.q==null?null:g.q),u:g.u||'',n:g.n||'',c:(CATS.some(function(c){return c[0]===g.c;})?g.c:'voorraad')};}),
     steps:r.steps.slice() };
   if(r.image) rec.image=r.image;
+  else if(r.imageData && r.imageData.data){
+    /* Instagram-afbeeldingslinks verlopen; de Edge Function stuurt de afbeelding zelf mee en die
+       zetten we in onze eigen Storage-bucket (met dezelfde terugval naar inline als bij eigen foto's). */
+    const ph={base64:r.imageData.data, mediaType:r.imageData.mediaType||'image/jpeg'};
+    ph.dataUrl='data:'+ph.mediaType+';base64,'+ph.base64;
+    st.textContent='Even de foto opslaan…';
+    const uploaded=await uploadRecipePhoto(ph);
+    rec.image=uploaded.url||ph.dataUrl;
+  }
   else{
     const ownPhoto=addMode==='text'?addOwnPhoto:(addMode==='photo'?addPhotos[0]:null);
     if(ownPhoto){
@@ -2206,7 +2237,7 @@ async function startScan(){
 }
 
 /* ---------- GEDEELD (live sync via Supabase) ---------- */
-const APP_VERSION='67';
+const APP_VERSION='68';
 const SUPA_URL='https://uutvmhoplasohgucxopa.supabase.co';
 const SUPA_KEY='sb_publishable_NovRjFhaUMhu_LYHT2eV8g_h-pM525j';
 const SYNC_KEYS=['planner-weeks-v1','boodschappen-checks-v3','planner-manual-v1','hidden-recipes-v1','week-servings-v1','pantry-v1','pantry-snapshots-v1','recipe-notes-v1','custom-recipes-v1','planner-rounds-v1','favorite-recipes-v1','products-v1'];
@@ -2295,6 +2326,7 @@ async function doLogin(pw){
     }
   }
   catch(e){ console.warn('login sync',e&&e.message?e.message:e); }
+  handlePendingShare();
 }
 function doLogout(){
   try{ if(sb) sb.removeAllChannels(); }catch(e){}
@@ -2438,6 +2470,14 @@ function refreshHome(){
   if(sl) sl.textContent=(sb&&syncCfg)?'Samen delen \u00b7 live gedeeld':'Samen delen';
 }
 document.getElementById('addFetchBtn').onclick=fetchRecipe;
+(function(){
+  const u=location.origin+location.pathname+'?add=';
+  document.getElementById('shareShortcutUrl').textContent=u;
+  document.getElementById('shareShortcutCopy').onclick=function(){
+    const b=this;
+    if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(u).then(function(){ b.textContent='Gekopieerd'; setTimeout(function(){ b.textContent='Kopieer'; },2000); }).catch(function(){});
+  };
+})();
 document.getElementById('addPhotoInput').onchange=handlePhotoInput;
 document.getElementById('addOwnPhotoInput').onchange=handleOwnPhotoInput;
 renderOwnPhotoThumb();
@@ -2494,6 +2534,40 @@ initPickSearch();
 goHome();
 
 (function(){ const pw=savedPass(); if(pw){ hideLogin(); syncConnect({url:SUPA_URL,key:SUPA_KEY,household:householdFromPass(pw)}).catch(function(e){ console.warn('sync init',e&&e.message?e.message:e); }); } else { showLogin(); } })();
+
+/* ---------- RECEPT ONTVANGEN VIA 'DELEN' ---------- */
+/* Twee routes komen hier binnen:
+   - iPhone: een Opdrachten-snelkoppeling in het deelmenu opent deze pagina met ?add=<link of tekst>
+     (iOS laat een web-app zelf niet in het deelmenu staan; zie docs/DELEN-VIA-SNELKOPPELING.md).
+   - Android: de 'share_target' in manifest.json opent deze pagina met ?title=&text=&url=.
+   De gedeelde inhoud wordt bewaard tot er is ingelogd, daarna wordt het recept meteen opgehaald. */
+const PENDING_SHARE_KEY='pending-share-v1';
+(function captureShare(){
+  let q; try{ q=new URLSearchParams(location.search); }catch(e){ return; }
+  const parts=['add','url','text','title'].map(function(k){ return (q.get(k)||'').trim(); }).filter(Boolean);
+  if(!parts.length) return;
+  try{ sessionStorage.setItem(PENDING_SHARE_KEY, parts.join('\n')); }catch(e){}
+  /* De parameters uit de adresbalk halen, zodat herladen het recept niet nóg een keer ophaalt. */
+  try{ history.replaceState(null,'',location.pathname); }catch(e){}
+})();
+async function handlePendingShare(){
+  let shared=''; try{ shared=sessionStorage.getItem(PENDING_SHARE_KEY)||''; }catch(e){}
+  if(!shared || !savedPass()) return;
+  try{ sessionStorage.removeItem(PENDING_SHARE_KEY); }catch(e){}
+  const m=shared.match(/https?:\/\/[^\s"'<>]+/i);
+  /* Alleen een link (of een link met wat losse woorden ervoor, zoals Instagram dat doet) -> Link-modus.
+     Echte tekst zonder link (bijv. een gekopieerd recept) -> Eigen recept. */
+  const rest=m?shared.replace(m[0],'').trim():shared;
+  showAdd();
+  if(m && rest.length<200){ setAddMode('url'); document.getElementById('addUrl').value=m[0]; }
+  else { setAddMode('text'); document.getElementById('addText').value=shared; if(m) document.getElementById('addLink').value=m[0]; }
+  const st=document.getElementById('addStatus');
+  st.textContent='Gedeeld recept ontvangen, even verbinden\u2026';
+  for(let i=0;i<50&&!sb;i++) await new Promise(function(r){ setTimeout(r,300); });
+  if(!sb){ st.textContent='Nog niet verbonden. Tik op \u2018Ophalen met AI\u2019 zodra je online bent.'; return; }
+  fetchRecipe();
+}
+handlePendingShare();
 
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('sw.js');
