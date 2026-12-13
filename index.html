@@ -566,10 +566,9 @@ button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--line-strong)}
       <p><b>iPhone:</b> iOS laat web-apps niet zelf in het deelmenu staan. Maak eenmalig een snelkoppeling in de app <b>Opdrachten</b>:</p>
       <ol>
         <li>Tik op <b>+</b> en noem de opdracht &lsquo;Recept opslaan&rsquo;.</li>
-        <li>Tik op <b>&#9432;</b> (instellingen) en zet <b>Toon in deelpaneel</b> aan. Kies bij invoer <b>URL&rsquo;s</b> en <b>Tekst</b>.</li>
-        <li>Voeg de actie <b>Codeer URL</b> toe (zoek op &lsquo;codeer&rsquo;) en laat die de <b>Opdrachtinvoer</b> coderen.</li>
-        <li>Voeg de actie <b>Tekst</b> toe met hieronder het adres, en zet daar direct achter de variabele <b>Gecodeerde URL</b>.</li>
-        <li>Voeg als laatste de actie <b>Open URL&rsquo;s</b> toe.</li>
+        <li>Tik onderaan op <b>&#9432;</b> en zet <b>Toon in deelpaneel</b> aan.</li>
+        <li>Zoek de actie <b>Tekst</b> en voeg die toe. Plak hieronder het adres erin en zet daar direct achter de variabele <b>Opdrachtinvoer</b>.</li>
+        <li>Zoek de actie <b>Open URL&rsquo;s</b> en voeg die toe.</li>
       </ol>
       <div class="share-url"><code id="shareShortcutUrl"></code><button type="button" class="linkbtn" id="shareShortcutCopy">Kopieer</button></div>
       <p>Tik daarna in Instagram of op een receptsite op <b>Delen</b> &rarr; <b>Recept opslaan</b>. Het recept wordt meteen opgehaald; jij controleert het en tikt op Toevoegen.</p>
@@ -2237,7 +2236,7 @@ async function startScan(){
 }
 
 /* ---------- GEDEELD (live sync via Supabase) ---------- */
-const APP_VERSION='68';
+const APP_VERSION='69';
 const SUPA_URL='https://uutvmhoplasohgucxopa.supabase.co';
 const SUPA_KEY='sb_publishable_NovRjFhaUMhu_LYHT2eV8g_h-pM525j';
 const SYNC_KEYS=['planner-weeks-v1','boodschappen-checks-v3','planner-manual-v1','hidden-recipes-v1','week-servings-v1','pantry-v1','pantry-snapshots-v1','recipe-notes-v1','custom-recipes-v1','planner-rounds-v1','favorite-recipes-v1','products-v1'];
@@ -2544,7 +2543,14 @@ goHome();
 const PENDING_SHARE_KEY='pending-share-v1';
 (function captureShare(){
   let q; try{ q=new URLSearchParams(location.search); }catch(e){ return; }
-  const parts=['add','url','text','title'].map(function(k){ return (q.get(k)||'').trim(); }).filter(Boolean);
+  const parts=['url','text','title'].map(function(k){ return (q.get(k)||'').trim(); }).filter(Boolean);
+  /* ?add= mag ook een ongecodeerde link zijn (simpelere snelkoppeling zonder 'Codeer URL'):
+     neem dan alles achter 'add=' letterlijk, inclusief eventuele ? en & van de gedeelde link. */
+  if(location.search.indexOf('?add=')===0){
+    let raw=location.search.slice(5);
+    try{ raw=decodeURIComponent(raw.replace(/\+/g,' ')); }catch(e){}
+    if(raw.trim()) parts.unshift(raw.trim());
+  }
   if(!parts.length) return;
   try{ sessionStorage.setItem(PENDING_SHARE_KEY, parts.join('\n')); }catch(e){}
   /* De parameters uit de adresbalk halen, zodat herladen het recept niet nóg een keer ophaalt. */
@@ -2552,8 +2558,11 @@ const PENDING_SHARE_KEY='pending-share-v1';
 })();
 async function handlePendingShare(){
   let shared=''; try{ shared=sessionStorage.getItem(PENDING_SHARE_KEY)||''; }catch(e){}
-  if(!shared || !savedPass()) return;
-  try{ sessionStorage.removeItem(PENDING_SHARE_KEY); }catch(e){}
+  if(!shared || !savedPass() || handlePendingShare.busy) return;
+  handlePendingShare.busy=true;
+  /* Eerste bezoek (of net een nieuwe versie): de service worker neemt de pagina zo over en herlaadt
+     'm dan één keer. Even wachten, zodat dat gebeurt vóór het ophalen i.p.v. er middenin. */
+  if('serviceWorker' in navigator && !navigator.serviceWorker.controller) await new Promise(function(r){ setTimeout(r,2000); });
   const m=shared.match(/https?:\/\/[^\s"'<>]+/i);
   /* Alleen een link (of een link met wat losse woorden ervoor, zoals Instagram dat doet) -> Link-modus.
      Echte tekst zonder link (bijv. een gekopieerd recept) -> Eigen recept. */
@@ -2564,8 +2573,12 @@ async function handlePendingShare(){
   const st=document.getElementById('addStatus');
   st.textContent='Gedeeld recept ontvangen, even verbinden\u2026';
   for(let i=0;i<50&&!sb;i++) await new Promise(function(r){ setTimeout(r,300); });
-  if(!sb){ st.textContent='Nog niet verbonden. Tik op \u2018Ophalen met AI\u2019 zodra je online bent.'; return; }
-  fetchRecipe();
+  if(!sb){ st.textContent='Nog niet verbonden. Tik op \u2018Ophalen met AI\u2019 zodra je online bent.'; try{ sessionStorage.removeItem(PENDING_SHARE_KEY); }catch(e){} handlePendingShare.busy=false; return; }
+  /* Pas ná het ophalen wissen: herlaadt de pagina tussendoor (bijv. bij een nieuwe service worker
+     bij het allereerste bezoek), dan wordt het gedeelde recept na het herladen gewoon opnieuw opgepakt. */
+  await fetchRecipe();
+  try{ sessionStorage.removeItem(PENDING_SHARE_KEY); }catch(e){}
+  handlePendingShare.busy=false;
 }
 handlePendingShare();
 
